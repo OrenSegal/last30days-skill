@@ -4,7 +4,8 @@ A host with its own web search collects ``reddit.com/r/<sub>/comments/<id>``
 URLs during its pre-research search and writes them to a ``.json`` file. The
 engine reads only the thread identity from each entry and rehydrates every
 thread itself (session thread JSON when a consented session is open, else
-Arctic Shift), so a title, score or text the host wrote is never used.
+Arctic Shift), so a title, score or text the host wrote is never used
+(``/2`` below is the one exception).
 
 Shape (``schema: "last30days-reddit-threads/1"``)::
 
@@ -13,6 +14,12 @@ Shape (``schema: "last30days-reddit-threads/1"``)::
       "topic": "<the run topic>",
       "threads": [{"url": "https://www.reddit.com/r/<sub>/comments/<id>/..."}, {"id": "<base36>"}]
     }
+
+Schema ``last30days-reddit-threads/2`` is an opt-in for archive outages: an
+entry may add the ``title`` and ``date`` (YYYY-MM-DD) its source showed. They
+stand in, with an unknown score, only when no session read the thread and
+Arctic Shift is down or throttled, the same way a web-search result does. A
+thread the archive answered about but does not have is still dropped.
 
 Every other field, at the top level or in an entry, is ignored; an entry with
 extra fields is counted once as ``extra-fields``. The reader is strict at the
@@ -42,6 +49,7 @@ import stat
 import sys
 import threading
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any, BinaryIO, Callable, Iterable, Optional
 from urllib.parse import urlsplit
@@ -55,14 +63,17 @@ from . import env, log, reddit_discover, reddit_hydrate
 from .reddit_refs import UNKNOWN, ThreadRef, canonical_thread
 
 SCHEMA = "last30days-reddit-threads/1"
+SCHEMA_V2 = "last30days-reddit-threads/2"
 STDIN = "-"
 
 MAX_BYTES = 1024 * 1024
 MAX_ENTRIES = 1000
 MAX_THREADS = 50
 MAX_FIELD_CHARS = 2048
+MAX_TITLE_CHARS = 300  # Reddit's own title limit
 
 ENTRY_FIELDS = frozenset({"url", "id"})
+ENTRY_FIELDS_V2 = ENTRY_FIELDS | {"title", "date"}
 COUNTERS = (
     "non-reddit",
     "redirect",
@@ -227,8 +238,9 @@ class Envelope:
             _log(f"host thread hydration failed: {type(exc).__name__}")
             return "", ""
         in_window: list[dict] = []
+        archive_out = hydrated.arctic_state in ("down", "throttled")
         for item in hydrated.items:
-            if item.get("engagement_source") == UNKNOWN and not item.get("title"):
+            if item.get("engagement_source") == UNKNOWN and not (archive_out and item.get("title")):
                 self.counters["unhydrated"] += 1
             elif not reddit_hydrate.in_window(item, from_date, to_date):
                 self.counters["out-of-window"] += 1
@@ -250,6 +262,9 @@ class Envelope:
         self._kept = kept
         _log(self.receipt())
         note = f"host kept {len(kept)} of {self.total}" if self.total else ""
+        stand_ins = sum(item.get("engagement_source") == UNKNOWN for item in kept)
+        if stand_ins:
+            note += f", {stand_ins} by host title and date only"
         return arctic_state, note
 
     def _route(self) -> None:
@@ -444,11 +459,28 @@ def _rejection(text: str) -> str:
     return "not-a-thread"
 
 
-def _entry_ref(entry: Any, counters: dict[str, int]) -> Optional[ThreadRef]:
+def _host_title_and_date(entry: dict) -> tuple[str, Optional[str]]:
+    """A ``/2`` entry's title and date, or ``("", None)`` unless both are usable."""
+    title, day = entry.get("title"), entry.get("date")
+    if not isinstance(title, str) or not isinstance(day, str) or len(title) > MAX_FIELD_CHARS:
+        return "", None
+    title = " ".join(_CONTROL_RE.sub(" ", title).split())
+    try:
+        valid = datetime.strptime(day, "%Y-%m-%d").strftime("%Y-%m-%d") == day
+    except ValueError:
+        valid = False
+    if not title or len(title) > MAX_TITLE_CHARS or not valid:
+        return "", None
+    return title, day
+
+
+def _entry_ref(
+    entry: Any, counters: dict[str, int], *, host_listing: bool = False,
+) -> Optional[ThreadRef]:
     if not isinstance(entry, dict):
         counters["invalid"] += 1
         return None
-    if set(entry) - ENTRY_FIELDS:
+    if set(entry) - (ENTRY_FIELDS_V2 if host_listing else ENTRY_FIELDS):
         counters["extra-fields"] += 1
     raw = entry.get("url")
     if not (isinstance(raw, str) and raw.strip()):
@@ -462,6 +494,8 @@ def _entry_ref(entry: Any, counters: dict[str, int]) -> Optional[ThreadRef]:
         counters[_rejection(text)] += 1
         return None
     ref.provenance = {"host"}
+    if host_listing:
+        ref.title, ref.date = _host_title_and_date(entry)
     return ref
 
 
@@ -562,7 +596,7 @@ def read(path: str | os.PathLike[str], topic: str, *, stdin: BinaryIO | None = N
 
     if not isinstance(payload, dict):
         raise fail("must be a JSON object")
-    if payload.get("schema") != SCHEMA:
+    if payload.get("schema") not in (SCHEMA, SCHEMA_V2):
         raise fail('has a missing or unsupported "schema" field')
     if not _normalize_topic(topic) or _normalize_topic(payload.get("topic")) != _normalize_topic(topic):
         raise fail('has a "topic" field that does not match this run\'s topic')
@@ -579,7 +613,7 @@ def read(path: str | os.PathLike[str], topic: str, *, stdin: BinaryIO | None = N
     refs: list[ThreadRef] = []
     seen: set[str] = set()
     for entry in entries:
-        ref = _entry_ref(entry, counters)
+        ref = _entry_ref(entry, counters, host_listing=payload["schema"] == SCHEMA_V2)
         if ref is None:
             continue
         if ref.post_id in seen:

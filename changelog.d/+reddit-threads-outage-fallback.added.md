@@ -1,0 +1,1 @@
+`--reddit-threads` accepts an opt-in `last30days-reddit-threads/2` file whose entries carry a title and date, so host-found threads still show, with an unknown score, while the Arctic Shift archive is down or throttled.

@@ -159,8 +159,45 @@ class TestReader:
         assert served.items == []
         assert envelope.counters["unhydrated"] == 1
 
+    @pytest.mark.parametrize(("schema", "state", "over", "shown"), [
+        (reddit_envelope.SCHEMA_V2, "down", {}, True),
+        (reddit_envelope.SCHEMA_V2, "throttled", {}, True),
+        # The archive answered and has no such thread: the host's word is not enough.
+        (reddit_envelope.SCHEMA_V2, "ok", {}, False),
+        (reddit_envelope.SCHEMA, "down", {}, False),
+        (reddit_envelope.SCHEMA_V2, "down", {"date": "2001-01-01"}, False),
+        (reddit_envelope.SCHEMA_V2, "down", {"date": "last week"}, False),
+        (reddit_envelope.SCHEMA_V2, "down", {"date": None}, False),
+        (reddit_envelope.SCHEMA_V2, "down", {"title": "x" * 301}, False),
+        (reddit_envelope.SCHEMA_V2, "down", {"title": "A sourdough starter"}, False),
+    ])
+    def test_v2_title_and_date_stand_in_only_during_an_archive_outage(
+        self, tmp_path, schema, state, over, shown,
+    ):
+        entry = {"id": "zzz999", "title": f"{TOPIC} is\nfast", "date": TO, "score": 9000, "text": "SECRET", **over}
+        envelope = _read(_write(tmp_path, _envelope([entry], schema=schema)))
+        with mock.patch.object(reddit_arctic, "fetch_posts_by_ids", return_value=({}, state)), \
+             mock.patch.object(reddit_arctic, "fetch_comment_tree", return_value=[]):
+            served = _serve(envelope)
+        assert bool(served.items) is shown
+        assert envelope.counters["extra-fields"] == 1
+        if shown:
+            item, = served.items
+            assert (item["title"], item["date"]) == (f"{TOPIC} is fast", TO)
+            assert item["score"] is None and item["engagement"]["score"] is None
+            assert item["engagement_source"] == "unknown" and "SECRET" not in repr(item)
+            assert served.note == "host kept 1 of 1, 1 by host title and date only"
+
+    def test_v2_archive_data_beats_the_host_title(self, tmp_path):
+        entry = {"id": "abc123", "title": f"{TOPIC} host title", "date": TO}
+        envelope = _read(_write(tmp_path, _envelope([entry], schema=reddit_envelope.SCHEMA_V2)))
+        with _arctic([_archive("abc123", title=f"{TOPIC} archive title")]):
+            item, = _serve(envelope).items
+        assert item["title"] == f"{TOPIC} archive title" and item["score"] == 120
+
     @pytest.mark.parametrize("payload, field", [
-        (_envelope([{"id": "abc123"}], schema="last30days-reddit-threads/2"), "schema"),
+        (_envelope([{"id": "abc123"}], schema="last30days-reddit-threads/3"), "schema"),
+        (_envelope([{"id": "abc123"}], schema=["last30days-reddit-threads/2"]), "schema"),
         ({"threads": [{"id": "abc123"}]}, "schema"),
         (_envelope([{"id": "abc123"}], topic="something else"), "topic"),
         (_envelope({"id": "abc123"}), "threads"),

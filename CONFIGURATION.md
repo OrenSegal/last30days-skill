@@ -846,10 +846,12 @@ python3 skills/last30days/scripts/last30days.py "<topic>" --x-posts /tmp/x-posts
 
 | Field | Meaning |
 | --- | --- |
-| `schema`, `topic` | `schema` must be `last30days-reddit-threads/1` and `topic` must match the run topic, or the run fails closed with exit `2`. Other top-level fields are ignored. |
+| `schema`, `topic` | `schema` must be `last30days-reddit-threads/1` (or `/2`, below) and `topic` must match the run topic, or the run fails closed with exit `2`. Other top-level fields are ignored. |
 | `threads[]` | Objects with a `url` (any `www.`, `old.`, `new.`, `np.`, `m.` or `sh.` reddit.com thread or comment link, or `redd.it/<id>`) or an `id` (base36, optionally `t3_`). Any other key is ignored and counted as `extra-fields`. |
 
 Limits: 1 MiB, strict UTF-8, a non-empty `threads` list of at most 1,000 entries, of which the first 50 distinct threads are used (the rest are counted as `truncated`). Bad entries are dropped and counted, never fatal: `non-reddit`, `redirect` (Google, Vertex and other search-engine wrappers), `share-link` (`/r/<sub>/s/<code>`), `not-a-thread`, `invalid`, `duplicate`. After hydration a thread no hydrator could read (`unhydrated`), outside the research window (`out-of-window`) or whose title does not name the topic (`off-topic`, the same bar as the web floor) is dropped too. The refs serve the whole run: each kept thread goes to the planner subquery whose terms its title matches best. The report cache is bound to the file's sha256, so a different thread list never replays a cached report. The hosted backend (`LAST30DAYS_API_BASE`) rejects the flag with exit `2`, comparison runs reject it with exit `2`, and a run that excludes Reddit (`EXCLUDE_SOURCES=reddit` or a `--search` list without it) ignores the file. With `LAST30DAYS_REDDIT_BACKEND=scrapecreators` the file is not used.
+
+**Outage fallback (`last30days-reddit-threads/2`, opt-in).** A `/2` entry may add the `title` (at most 300 characters) and `date` (`YYYY-MM-DD`) that the host's web search, or a Reddit API or connector it is allowed to use, showed for the thread. The engine uses them only when no session read the thread and Arctic Shift is down or throttled. The thread then appears with an unknown score, the served-path detail counts it as "by host title and date only", and the window and topic checks still apply. Both fields must be valid or neither is used. A score or text is still never read, and a thread the archive answered about but does not have is still dropped.
 
 ```bash
 python3 skills/last30days/scripts/last30days.py "<topic>" --reddit-threads /tmp/l30d-threads.json
