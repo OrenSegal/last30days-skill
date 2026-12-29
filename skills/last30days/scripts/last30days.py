@@ -60,7 +60,7 @@ if os.name == "nt":
 SCRIPT_DIR = Path(__file__).parent.resolve()
 sys.path.insert(0, str(SCRIPT_DIR))
 
-from lib import company_resolve, competitors as competitors_mod, corpus, dates, discovery_handoff, env, fetch_memo, freshness, health, html_render, http, patents, permission_preflight, person, pipeline, proxy, reddit, reddit_arctic, reddit_discover, reddit_envelope, reddit_health, reddit_search, reddit_session, registers, render, report_checklist, schema, shortform_envelope, subproc, treg, ui, web_search_keyless, x_envelope, yahoo_finance
+from lib import company_resolve, competitors as competitors_mod, corpus, dates, discovery_handoff, env, fanout, fetch_memo, freshness, health, html_render, http, patents, permission_preflight, person, pipeline, proxy, reddit, reddit_arctic, reddit_discover, reddit_envelope, reddit_health, reddit_search, reddit_session, registers, render, report_checklist, schema, shortform_envelope, subproc, treg, ui, web_search_keyless, x_envelope, yahoo_finance
 from lib.private_files import preserve_report_access, replace_private_text, replace_staged_file
 
 atexit.register(subproc.cleanup_children)
@@ -1132,6 +1132,16 @@ def build_parser() -> argparse.ArgumentParser:
             "When set, --days looks back from this date instead of today."
             ),
     )
+    parser.add_argument(
+        "--timeline",
+        type=int,
+        default=None,
+        metavar="N",
+        help=(
+            "Split the window into N equal periods (2-6), research each one separately, and report "
+            "coverage per period. Uses 365 days unless --days is set, and N times the source requests."
+        ),
+    )
     parser.add_argument("--max-results", dest="max_results", type=int,
                         help="Override the final ranked-pool cap (pool_limit/rerank_limit) from the depth profile. "
                              "Use for high-volume topics where the default (deep=60) under-covers. See issue #716.")
@@ -2101,7 +2111,7 @@ def _cache_research_options(
 ) -> dict[str, object]:
     names = (
         "search", "quick", "deep", "mock", "web_backend", "perplexity_search_type",
-        "hiring_signals", "x_handle", "x_related", "min_likes", "official_site", "no_x_handle",
+        "hiring_signals", "timeline", "x_handle", "x_related", "min_likes", "official_site", "no_x_handle",
         "subreddits", "dedicated_subreddits", "devto_tags", "tiktok_hashtags",
         "tiktok_creators", "ig_creators", "ig_creator_feed", "podcast_channels",
         "max_results", "max_per_source",
@@ -5023,6 +5033,7 @@ def _unsupported_hosted_options(args: argparse.Namespace) -> list[str]:
     options = (
         ("--days/--lookback-days", args.lookback_days is not None),
         ("--as-of", args.as_of_date is not None or "as_of_date" in explicit_options),
+        ("--timeline", args.timeline is not None),
         ("--plan", args.plan is not None),
         ("--auto-resolve", args.auto_resolve),
         ("--official-site", args.official_site is not None),
@@ -5176,12 +5187,28 @@ def _main(
     if person_exit is not None:
         return person_exit
 
+    if args.timeline is not None:
+        blocked = [flag for flag, on in (
+            ("--competitors or a vs-topic", _comparison_requested(args, topic)),
+            ("--deep-research", args.deep_research),
+            ("--hiring-signals", args.hiring_signals),
+            ("--discover", args.discover is not None),
+            ("--drill", bool(args.drill)),
+        ) if on]
+        if blocked:
+            parser.error(f"--timeline cannot be combined with {', '.join(blocked)}")
+        if args.lookback_days is None and not args.cached_report:
+            args.lookback_days = fanout.TIMELINE_DEFAULT_DAYS
     original_topic = topic
     research_lookback_days = _research_lookback_days(args.lookback_days)
     try:
         requested_window = (
             dates.get_date_range(research_lookback_days, as_of_date=args.as_of_date)
             if not args.cached_report or args.lookback_days is not None or args.as_of_date is not None else None
+        )
+        timeline_windows = (
+            fanout.split_window(*requested_window, args.timeline)
+            if args.timeline is not None and requested_window else None
         )
     except ValueError as exc:
         parser.error(str(exc))
@@ -6363,7 +6390,10 @@ def _main(
         if dedicated_subreddits:
             config["_dedicated_subreddits"] = dedicated_subreddits
 
-        def _main_runner(run_config: dict[str, object] | None = None) -> schema.Report:
+        def _main_runner(
+            run_config: dict[str, object] | None = None, period: fanout.Window | None = None,
+        ) -> schema.Report:
+            newest = period is None or period == timeline_windows[-1]
             main_config = dict(config if run_config is None else run_config)
             r = pipeline.run(
                 topic=topic,
@@ -6380,25 +6410,36 @@ def _main(
                 tiktok_creators=tiktok_creators,
                 ig_creators=ig_creators,
                 ig_creator_feed=bool(args.ig_creator_feed),
-                lookback_days=args.lookback_days,
-                as_of_date=args.as_of_date,
+                lookback_days=(
+                    (dates.parse_date(period[1]) - dates.parse_date(period[0])).days
+                    if period else args.lookback_days
+                ),
+                as_of_date=args.as_of_date if newest else period[1],
                 github_user=github_user,
                 github_repos=github_repos,
                 trustpilot_domain=trustpilot_domain,
                 trustpilot_domain_is_hint=trustpilot_domain_is_hint,
-                internal_subrun=comp_enabled,
+                internal_subrun=comp_enabled or period is not None,
                 hiring_signals_mode=args.hiring_signals,
                 save_dir=args.save_dir,
                 corpus_dirs=args.corpus,
                 corpus_all_time=args.corpus_all_time,
                 x_posts=(
                     comp_plan.get(topic.strip().lower(), {}).get("_x_envelope")
-                    if comp_enabled else x_posts_envelope
+                    if comp_enabled
+                    else fanout.x_posts_for_period(x_posts_envelope, period) if period
+                    else x_posts_envelope
                 ),
                 min_likes=args.min_likes,
-                reddit_threads=None if comp_enabled else reddit_threads_envelope,
+                reddit_threads=(
+                    None if comp_enabled
+                    else fanout.reddit_threads_for_period(reddit_threads_envelope) if period
+                    else reddit_threads_envelope
+                ),
                 shortform_urls=None if comp_enabled else shortform_urls_envelope,
             )
+            if not newest:
+                return r
             patents.collect(patent_lane, r)
             r.artifacts["resolved"] = {
                 "entity": topic,
@@ -6426,7 +6467,7 @@ def _main(
 
         if comp_enabled:
             from lib import competitors as competitors_mod
-            from lib import fanout, resolve as resolve_mod
+            from lib import resolve as resolve_mod
 
             peers_auto_discovered = not comp_explicit
             if comp_explicit:
@@ -6667,6 +6708,22 @@ def _main(
                     f"{len(dropped)} of {len(discovered) + 1} entities failed and "
                     f"were dropped ({', '.join(dropped)})."
                 )
+        elif timeline_windows:
+            entity_reports = None
+            treg.shared(config)
+            sys.stderr.write(
+                "[Timeline] Researching: " + "; ".join(map(fanout.period_label, timeline_windows)) + "\n"
+            )
+            report = fanout.run_timeline(
+                timeline_windows, lambda period: _main_runner(dict(config), period),
+            )
+            if report is None:
+                progress.end_processing()
+                sys.stderr.write(
+                    "[Timeline] Fewer than 2 periods survived, so there is no change to report. "
+                    "Check the warnings above.\n"
+                )
+                return 1
         else:
             entity_reports = None
             report = _main_runner()

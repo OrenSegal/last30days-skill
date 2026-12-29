@@ -110,6 +110,7 @@ Paths resolve relative to `SKILL_DIR`. A mode selected while reading a reference
 | Ordinary topic research or source-health diagnosis | Read [references/research-runbook.md](references/research-runbook.md) in full. | Diagnose sources (stop if health-only) or plan, run engine, collect supplements. |
 | Before synthesizing ordinary or comparison research | Read [references/synthesis.md](references/synthesis.md) in full. | Synthesize grounded evidence, then apply root laws and checks. |
 | Explicit comparison intent | Read [references/comparison.md](references/comparison.md) in full. | Apply backend gate, then local comparison execution and synthesis. |
+| Change-over-time intent or `--timeline` | Read [references/timeline.md](references/timeline.md) in full. | Step 0.75. |
 | `--competitors` mode | Read [references/competitors.md](references/competitors.md) and [references/comparison.md](references/comparison.md) in full. | Apply backend gate, discover peers, preserve per-entity targeting on the local route. |
 | Hiring intent or an engine `## Hiring Signals`, `## Jobs Digest` or `## Patent Digest` block | Read [references/hiring-signals.md](references/hiring-signals.md) and [references/patent-signals.md](references/patent-signals.md) in full. | Apply the jobs lane and its scoped planning exception; in standard runs, apply each file's section rules. |
 | `--agent` mode or explicit machine-readable JSON | Read [references/agent-mode.md](references/agent-mode.md) in full. | Apply structured output without assuming consent. |

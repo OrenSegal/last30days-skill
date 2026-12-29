@@ -1,0 +1,1 @@
+Add `--timeline=N`: split a long window into 2 to 6 periods, research each one separately, and report how a topic changed, with coverage gaps named per period. Ask "how has opinion of X changed over the last year" to use it.
