@@ -3822,6 +3822,12 @@ def _render_source_coverage(
         elif outcome is None and source in report.errors_by_source:
             line += " (failed)"
         lines.append(line)
+    quick_dropped = (report.artifacts or {}).get("quick_dropped_sources")
+    if quick_dropped:
+        lines.append(
+            f"- Not searched: {', '.join(_source_label(source) for source in quick_dropped)} "
+            "(dropped by `--quick`; not evidence of no discussion)"
+        )
     if include_errors and report.errors_by_source:
         lines.append("")
         lines.append("## Source Errors")

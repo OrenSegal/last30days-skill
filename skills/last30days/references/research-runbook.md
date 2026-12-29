@@ -734,7 +734,7 @@ For ALL query types:
 **Options** (passed through from user's command):
 - `--days=N` → Look back N days instead of 30 (e.g., `--days=7` for weekly roundup). `--lookback-days=N` is the same flag under its explicit name
 - `--as-of=YYYY-MM-DD` → End date for the lookback window; `--days` counts back from this date instead of today
-- `--quick` → Faster, fewer sources (8-12 each)
+- `--quick` → Faster: 1 subquery, 2 sources (8-12 each)
 - (default) → Balanced (20-30 each)
 - `--deep` → Comprehensive (50-70 Reddit, 40-60 X)
 - `--register={default,exec,dev,creator,eli5}` → Apply a named audience template to the standard single-topic brief. Pass the flag through to the engine; do not treat its value as topic text. Registers do not apply to JSON, discover, drill, library, or comparison output.

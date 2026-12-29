@@ -4030,6 +4030,24 @@ def run(
     if library_warning:
         warnings.append(library_warning)
     bundle.artifacts["usage"] = reasoning_provider.total_usage if reasoning_provider else None
+    if depth == "quick":
+        # Checked at the end because pinned and engine-attached lanes can still
+        # search a source the plan lost.
+        asked = (
+            _external_plan_sources(external_plan) if external_plan is not None
+            else planner_requested_sources or []
+        )
+        searched = {source for sq in plan.subqueries for source in sq.sources}
+        searched.update(source_status, items_by_source)
+        dropped = [source for source in asked if source in available and source not in searched]
+        if dropped:
+            bundle.artifacts["quick_dropped_sources"] = dropped
+            log.source_log(
+                "Planner",
+                f"--quick did not search {', '.join(dropped)}: it keeps one subquery "
+                "and caps its sources. Run without --quick to include them.",
+                tty_only=False,
+            )
 
     return schema.Report(
         topic=topic,
@@ -5989,13 +6007,7 @@ def _warn_search_dropped_plan_sources(
     because the run is about a company; the line then says so.
     """
     can_serve = set(available_before_search) - excluded_sources
-    named: list[str] = []
-    for subquery in external_plan.get("subqueries") or []:
-        if not isinstance(subquery, dict):
-            continue
-        for source in subquery.get("sources") or []:
-            if isinstance(source, str) and source not in named:
-                named.append(source)
+    named = _external_plan_sources(external_plan)
     dropped = [
         source for source in named
         if source in can_serve
@@ -6018,6 +6030,18 @@ def _warn_search_dropped_plan_sources(
         )
     if parts:
         log.source_log("Planner", " ".join(parts), tty_only=False)
+
+
+def _external_plan_sources(external_plan: dict) -> list[str]:
+    """Every source the --plan names, once each, in plan order."""
+    named: list[str] = []
+    for subquery in external_plan.get("subqueries") or []:
+        if not isinstance(subquery, dict):
+            continue
+        for source in subquery.get("sources") or []:
+            if isinstance(source, str) and source not in named:
+                named.append(source)
+    return named
 
 
 def _external_plan_names_source(external_plan: Any, source: str) -> bool:
