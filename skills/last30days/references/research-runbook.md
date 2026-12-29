@@ -415,7 +415,7 @@ Label conservatively: only a sub clearly named for / dedicated to the entity goe
 
 **Category peers:** when the product eligibility rule above applies, follow the root routing gate for `category-peers.md` before continuing.
 
-**2b. Host Reddit threads.** Keep up to 50 `reddit.com/r/<sub>/comments/<id>/` URLs (skip share/redirect links). The engine reads the URLs, rehydrates the threads and checks their dates and relevance. For single-topic runs, pass them in the `reddit_threads` field at Step 1 with `--reddit-threads -`.
+**2b. Host Reddit threads.** Keep up to 50 `reddit.com/r/<sub>/comments/<id>/` URLs (skip share/redirect links). The engine rehydrates them. Schema `/2` adds `title` and `date` (YYYY-MM-DD) for outages. For single-topic runs, pass them in the `reddit_threads` field at Step 1 with `--reddit-threads -`.
 
 **2c. Host TikTok/Instagram URLs.** If TikTok or Instagram is active and `has_scrapecreators` is false, run 2–3 searches (`{TOPIC} site:tiktok.com`, `{TOPIC} tiktok account`, `site:instagram.com reel {TOPIC}`). Keep up to 40 post and creator URLs, including older results. Add up to 5 relevant handles to `RESOLVED_TIKTOK_CREATORS`. For single-topic runs, pass the URLs in `shortform_urls` at Step 1 with `--shortform-urls -`.
 
