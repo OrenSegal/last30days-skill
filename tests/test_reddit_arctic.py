@@ -347,6 +347,14 @@ class TestWindowedFetchListings:
         assert get.call_count == 4
         assert [post["metadata"]["post_id"] for post in out] == ["later", "abc123"]
 
+    def test_redirect_loop_stops_the_walk(self, listing_clock):
+        error = reddit_arctic.http.HTTPError("HTTP 301: redirect loop", status_code=301)
+        with mock.patch.object(reddit_arctic.http, "get", side_effect=error) as get:
+            out = reddit_arctic.fetch_listings(
+                ["tea", "coffee"], from_date="2026-06-01", to_date="2026-06-30")
+        assert out == []
+        assert get.call_count == 1
+
     def test_deadline_keeps_best_posts_from_completed_slices(self, listing_clock):
         scores = iter([10, 90, 70, 1000])
         timeouts = []
