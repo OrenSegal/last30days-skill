@@ -7,7 +7,7 @@ from unittest.mock import patch
 import pytest
 
 import last30days as cli
-from lib import pipeline, planner
+from lib import pipeline, planner, render
 
 
 def plan_with(*source_lists):
@@ -331,8 +331,6 @@ def test_host_plan_naming_a_paid_lane_is_left_alone(capsys):
 
 def test_amazon_footer_is_silent_when_the_lane_was_available_but_never_ran():
     # It used to print `no products matched "<keyword>"` for a search never made.
-    from lib import render
-
     with patch.object(pipeline, "_paid_lanes_asked_for", return_value=[]):
         report, fetched = _run_with_plan(
             "test topic", plan_with(["hackernews"]),
@@ -359,6 +357,44 @@ def test_quick_host_plan_keeps_its_source_budget():
     )
     assert [sq.sources for sq in report.query_plan.subqueries] == [["reddit", "youtube"]]
     assert not {"digg", "arxiv"} & fetched
+
+
+QUICK_SOURCES = ["reddit", "youtube", "hackernews", "github"]
+
+
+def test_quick_names_the_plan_sources_it_dropped(capsys):
+    # instagram is not available, so quick is not what removed it.
+    report, fetched = _run_with_plan(
+        "test topic", plan_with(["reddit", "youtube", "hackernews", "instagram"], ["github"]),
+        requested_sources=QUICK_SOURCES, depth="quick",
+    )
+    assert not {"hackernews", "github"} & fetched
+    assert report.artifacts["quick_dropped_sources"] == ["hackernews", "github"]
+    assert "--quick did not search hackernews, github:" in capsys.readouterr().err
+    compact = render.render_compact(report)
+    coverage = compact.split("## Source Coverage", 1)[1]
+    assert "- Not searched: Hacker News, GitHub (dropped by `--quick`" in coverage
+
+
+def test_quick_names_the_search_sources_it_dropped_without_a_plan():
+    report, fetched = _run_with_plan(
+        "test topic", None, requested_sources=QUICK_SOURCES, depth="quick",
+    )
+    dropped = report.artifacts["quick_dropped_sources"]
+    assert dropped and not set(dropped) & fetched
+    assert set(dropped) | set(_planned(report)[0]) == set(QUICK_SOURCES)
+
+
+@pytest.mark.parametrize(("plan", "requested", "depth"), [
+    (plan_with(["reddit", "youtube", "hackernews"], ["github"]), QUICK_SOURCES, "default"),
+    (plan_with(["reddit", "youtube"], ["reddit"]), QUICK_SOURCES, "quick"),
+    (None, None, "quick"),
+])
+def test_no_quick_drop_notice_when_nothing_asked_for_was_dropped(plan, requested, depth, capsys):
+    report, _ = _run_with_plan("test topic", plan, requested_sources=requested, depth=depth)
+    assert "quick_dropped_sources" not in report.artifacts
+    assert "--quick did not search" not in capsys.readouterr().err
+    assert "Not searched:" not in render.render_compact(report)
 
 
 def test_runbook_tells_the_host_to_name_jobs_for_company_topics():
