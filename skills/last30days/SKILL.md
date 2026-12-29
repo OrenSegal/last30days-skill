@@ -116,7 +116,7 @@ Paths resolve relative to `SKILL_DIR`. A mode selected while reading a reference
 | Recommendation intent | Read [references/recommendations.md](references/recommendations.md) in full. | Rank and render recommended items before footer/invitation. |
 | Identifiable product requires category peers | Read [references/category-peers.md](references/category-peers.md) in full. | Expand peers in Step 0.55. |
 | Grok Bot X lane | Read [references/grok-bot-x.md](references/grok-bot-x.md) in full. | Validate the X envelope. |
-| OpenCode browse lane | Read [references/opencode-browse-lane.md](references/opencode-browse-lane.md) in full. | Before Step 1. |
+| OpenCode or host-browser lane | Read [references/opencode-browse-lane.md](references/opencode-browse-lane.md) in full. | Before Step 1. |
 | Follow-up on existing research | Read [references/followups.md](references/followups.md) in full. | Answer, re-render, or run cached drill/freshness/queue routes. |
 | Engine emits `STAR_OFFER` | Read [references/followups.md](references/followups.md) in full. | Run one-time star offer after report without altering it. |
 | HTML/export intent | Read [references/save-html-brief.md](references/save-html-brief.md) in full. | Create local artifact, then follow access/publishing choices. |

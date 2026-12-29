@@ -39,7 +39,7 @@ def recipe() -> str:
 
 
 def test_route_is_wired_to_the_reference():
-    assert routing_table()["OpenCode browse lane"] == ("opencode-browse-lane",)
+    assert routing_table()["OpenCode or host-browser lane"] == ("opencode-browse-lane",)
 
 
 def test_route_lives_in_the_guaranteed_loaded_band():
@@ -172,6 +172,24 @@ def test_recipe_wires_the_comparison_handoff(recipe):
         "A bare `--x-posts` on a comparison run exits `2`",
     ):
         assert token in section, token
+
+
+def test_other_host_browsers_are_consented_bounded_and_x_only(recipe):
+    section = recipe.split("## 7. Other host browsers (X only)", 1)[1]
+    for token in (
+        "Never use this on a Grok Bot",
+        "only when the user asked for it or said yes in this conversation",
+        "At most two searches",
+        "login wall, bot check or rate limit",
+        '"provider": "host-browser"',
+        "via host browser",
+        "the same `--x-handle`",
+        "Do not open Reddit this way",
+    ):
+        assert token in section, token
+    text = CONFIGURATION.read_text(encoding="utf-8")
+    assert "### Host browser for X" in text
+    assert '"provider": "host-browser"' in text
 
 
 def test_recipe_uses_obvious_placeholders_instead_of_sample_secrets(recipe):

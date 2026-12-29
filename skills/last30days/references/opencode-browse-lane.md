@@ -1,6 +1,6 @@
 # OpenCode browse lane
 
-Read only on an OpenCode host whose session exposes a paired `browse` MCP. This lane is optional: when no browser is connected, research continues with the engine's normal sources.
+Read only on an OpenCode host whose session exposes a paired `browse` MCP, or, for X only, on another host with a browser tool of its own (section 7). This lane is optional: when no browser is connected, research continues with the engine's normal sources.
 
 **OPENCODE HOST RULE (every invocation).** On OpenCode, if the session has `browse`, the agent can drive the user's already-open, logged-in Chrome/Chromium to collect X posts and Reddit thread links, then hand them to the engine through the existing host-data envelopes. Install the browse Chrome extension and pair the device with the browser agent first; `browse status` reports the relay and pairing state and returns a `nextStep` when no browser is connected. Surface that `nextStep` to the user and continue without the lane - never bypass it with raw HTTP, cookie decryption, or a different browser automation path. `browse` is not a web-search tool: keep the runbook's `--plan` / `--auto-resolve` rules unchanged.
 
@@ -72,3 +72,14 @@ Add `--x-posts <path>` only when in-window posts came back and export `LAST30DAY
 Comparisons pick the `comparison.md` command by whether host web search is available, exactly as that file says: "With host web search" (host-written `--plan` and resolved `--competitors-plan`) when it is, `comparison.md`'s "Without host web search" command when it is not; that command's `if [ "${LAST30DAYS_X_HOST_LANE:-}" = "1" ]` branch is host-agnostic. In either command, the `COMPETITORS_PLAN_JSON` heredoc carries one `x_posts` path per entity, including the main one, beside that entity's other targeting fields. Set the lane signal only when every entity's fetch returned in-window posts. If any entity came back empty, leave the signal unset and remove only the `x_posts` fields: with host web search, keep the resolved `--competitors-plan` (handles, subreddits, GitHub, context); without it, drop the competitors plan, so each entity's normal X search can still run. A bare `--x-posts` on a comparison run exits `2`. Run the command in the same shell as the envelope setup so the cleanup trap stays active.
 
 The stats line reads "X via OpenCode Browse". The engine's one receipt line on stderr is diagnostics only: never narrate it in the deliverable (LAW 9). Close the tabs you opened before finishing.
+
+## 7. Other host browsers (X only)
+
+A host with its own browser tool (for example the browser pane in the Claude desktop app) can fill the same X envelope. Never use this on a Grok Bot.
+
+- **Ask first.** Read X in that browser only when the user asked for it or said yes in this conversation, because it uses their signed-in session. If there is no one to ask, skip the lane.
+- **Same rules, that host's tools.** The privacy rules and sections 1, 2, 5 and 6 apply, with the host's own navigate, read-page and script tools in place of the `browse` commands. Open a new tab and close it when done.
+- **Keep it small.** At most two searches (`f=live` and `f=top`) and a few scrolls each. On a login wall, bot check or rate limit, stop and run the engine without the envelope.
+- **Provider.** Set `"provider": "host-browser"`. The footer then reads "via host browser".
+- **Handles.** Posts written by or mentioning the subject go in `from` / `mention` calls, and the engine command must carry the same `--x-handle`.
+- **Not Reddit.** Do not open Reddit this way. Some hosts refuse it, and thread links from the host's web search already serve `--reddit-threads`.

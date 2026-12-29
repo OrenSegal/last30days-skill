@@ -87,6 +87,7 @@ COUNTERS = (
 _CONNECTOR_LABEL = "X connector"
 _NATIVE_LABEL = "Grok Bot X"
 _BROWSE_LABEL = "OpenCode Browse"
+_HOST_BROWSER_LABEL = "host browser"
 DETAIL_CREDITS = f"{_CONNECTOR_LABEL} reported no credits"
 DETAIL_NOT_CONNECTED = f"{_CONNECTOR_LABEL} not connected"
 DETAIL_UNAVAILABLE = f"{_CONNECTOR_LABEL} unavailable"
@@ -97,13 +98,21 @@ DETAIL_NOT_PASSED = "connector result not passed"
 
 PROVIDER_NATIVE = "x-native"
 PROVIDER_OPENCODE_BROWSE = "opencode-browse"
+PROVIDER_HOST_BROWSER = "host-browser"
 PROVENANCE_NATIVE = "native"
 PROVENANCE_OPENCODE_BROWSE = "opencode-browse"
+PROVENANCE_HOST_BROWSER = "host-browser"
 PROVENANCE_CONNECTOR = "connector"
 PROVENANCE_LABELS = {
     PROVENANCE_CONNECTOR: _CONNECTOR_LABEL,
     PROVENANCE_NATIVE: _NATIVE_LABEL,
     PROVENANCE_OPENCODE_BROWSE: _BROWSE_LABEL,
+    PROVENANCE_HOST_BROWSER: _HOST_BROWSER_LABEL,
+}
+_PROVIDER_PROVENANCE = {
+    PROVIDER_NATIVE: PROVENANCE_NATIVE,
+    PROVIDER_OPENCODE_BROWSE: PROVENANCE_OPENCODE_BROWSE,
+    PROVIDER_HOST_BROWSER: PROVENANCE_HOST_BROWSER,
 }
 
 CATEGORY_CREDITS = "credits"
@@ -210,13 +219,8 @@ class Envelope:
 
     @property
     def provenance(self) -> str:
-        """``native`` / ``opencode-browse`` for a named host lane, else ``connector``."""
-        provider = self.provider.lower()
-        if provider == PROVIDER_NATIVE:
-            return PROVENANCE_NATIVE
-        if provider == PROVIDER_OPENCODE_BROWSE:
-            return PROVENANCE_OPENCODE_BROWSE
-        return PROVENANCE_CONNECTOR
+        """The named host lane's provenance, else ``connector``."""
+        return _PROVIDER_PROVENANCE.get(self.provider.lower(), PROVENANCE_CONNECTOR)
 
     def outcome(self) -> tuple[schema.RunOutcomeState, str] | None:
         """The fixed source outcome for a non-ok envelope, else ``None``."""
@@ -233,12 +237,7 @@ class Envelope:
         return None
 
     def _labelled(self, detail: str) -> str:
-        provenance = self.provenance
-        if provenance == PROVENANCE_NATIVE:
-            return detail.replace(_CONNECTOR_LABEL, _NATIVE_LABEL, 1)
-        if provenance == PROVENANCE_OPENCODE_BROWSE:
-            return detail.replace(_CONNECTOR_LABEL, _BROWSE_LABEL, 1)
-        return detail
+        return detail.replace(_CONNECTOR_LABEL, PROVENANCE_LABELS[self.provenance], 1)
 
     def receipt(self) -> str:
         dropped = ", ".join(
