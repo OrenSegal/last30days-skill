@@ -1,0 +1,1 @@
+Reddit runs now say when the Arctic Shift archive itself is down or throttled during subreddit listings, so `doctor` can explain it. A redirect loop also ends the listing walk instead of being retried for every subreddit and week.

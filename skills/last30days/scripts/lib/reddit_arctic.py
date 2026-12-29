@@ -656,6 +656,7 @@ def fetch_listings(
     paced = False
     fetched_count = 0
     out_of_time = False
+    redirected = False
     for retrying, batch in ((False, first_pass), (True, refused)):
         for sub, url, earlier_error in batch:
             if out_of_time:
@@ -689,8 +690,16 @@ def fetch_listings(
                 else:
                     _report_failures(e)
                 _log(f"listing search failed r/{sub}: {e}")
+                if 300 <= (getattr(e, "status_code", None) or 0) < 400:
+                    # An unfollowable redirect is the endpoint's answer, so
+                    # every other slice would get it too.
+                    _log("archive redirects without answering; skipping the remaining listing searches")
+                    redirected = True
+                    break
                 continue
             keep(sub, data)
+        if redirected:
+            break
 
     out: List[Dict[str, Any]] = []
     for sub_posts in posts_by_sub.values():

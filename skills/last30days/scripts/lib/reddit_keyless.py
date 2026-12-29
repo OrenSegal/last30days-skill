@@ -272,6 +272,29 @@ def _combine_listing_states(states: List[str], has_posts: bool) -> str:
     return reddit_health.ERROR
 
 
+def _mark_arctic_listing(served: bool, failures: List[Any]) -> None:
+    """Put the archive's own listing outcome in the lane's path states.
+
+    Marked, never recorded: a listing 422 must not make hydration skip the
+    archive for the rest of the run. A deadline is this lane's budget, and any
+    other 4xx is about one subreddit, so neither says the archive is down.
+    """
+    if served:
+        _mark("arctic", reddit_health.OK)
+        return
+    sink = _lane_paths.get()
+    if sink is None or sink.get("arctic") == reddit_health.OK:
+        return
+    statuses = [
+        getattr(f, "status_code", None) for f in list(failures)
+        if not isinstance(f, http.DeadlineExceeded)
+    ]
+    if any(s is None or s < 400 or s >= 500 for s in statuses):
+        _mark("arctic", reddit_health.ERROR)
+    elif statuses and all(s in (422, 429) for s in statuses):
+        _mark("arctic", reddit_health.THROTTLED)
+
+
 def _scored_listings_with_state(
     subreddits: List[str],
     depth: str = "default",
@@ -320,13 +343,14 @@ def _scored_listings_with_state(
             _log("arctic-shift supplement skipped: lane budget spent")
         elif subreddits:
             try:
-                arctic_res = _within(
-                    deadline, "arctic-shift supplement", _TIMED_OUT,
-                    reddit_arctic.fetch_listings,
-                    subreddits, depth=depth, query=query, sorts=sorts,
-                    from_date=from_date, to_date=to_date,
-                    **_stage_deadline(deadline, "lane_deadline"),
-                )
+                with http.tee_failures() as arctic_failures:
+                    arctic_res = _within(
+                        deadline, "arctic-shift supplement", _TIMED_OUT,
+                        reddit_arctic.fetch_listings,
+                        subreddits, depth=depth, query=query, sorts=sorts,
+                        from_date=from_date, to_date=to_date,
+                        **_stage_deadline(deadline, "lane_deadline"),
+                    )
             except Exception as exc:
                 _log(f"arctic-shift listing supplement failed: {exc}")
                 failed = True
@@ -335,6 +359,7 @@ def _scored_listings_with_state(
                     timed_out = True
                 elif arctic_res:
                     arctic_posts = list(arctic_res)
+                _mark_arctic_listing(bool(arctic_posts), arctic_failures)
             if arctic_posts:
                 now = time.time()
                 for p in arctic_posts:

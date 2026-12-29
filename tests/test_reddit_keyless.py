@@ -2,6 +2,8 @@
 
 from unittest import mock
 
+import pytest
+
 from lib import reddit_keyless
 
 
@@ -487,6 +489,58 @@ class TestScoredListingsFallback:
                                side_effect=Exception("boom")):
             out, _state = reddit_keyless._scored_listings_with_state(["tea"], depth="quick", query="matcha")
         assert out == []
+
+    @pytest.mark.parametrize("status, expected", [
+        (301, "error"), (503, "error"), (None, "error"),
+        (422, "throttled"), (404, None),
+    ])
+    def test_archive_listing_failure_reaches_the_lane_paths(self, status, expected):
+        def refuse(subs, **kwargs):
+            reddit_keyless.http._record_failure(
+                reddit_keyless.http.HTTPError("refused", status_code=status))
+            return []
+
+        with mock.patch.object(reddit_keyless.reddit_listing, "fetch_listings",
+                               return_value=[]), \
+             mock.patch.object(reddit_keyless.reddit_arctic, "fetch_listings",
+                               side_effect=refuse), \
+             reddit_keyless.lane_paths() as paths:
+            reddit_keyless._scored_listings_with_state(["tea"], depth="quick", query="matcha")
+        assert paths.get("arctic") == expected
+        # Only marked: hydration may still ask the archive this run.
+        assert reddit_keyless.reddit_health.skip_reason("arctic") is None
+        detail = reddit_keyless.reddit_health.served_detail([], paths)
+        assert ("arctic down" in detail) == (expected == "error")
+
+    def test_archive_deadline_is_not_an_outage(self):
+        def out_of_time(subs, **kwargs):
+            reddit_keyless.http._record_failure(reddit_keyless.http.DeadlineExceeded())
+            return []
+
+        with mock.patch.object(reddit_keyless.reddit_listing, "fetch_listings",
+                               return_value=[]), \
+             mock.patch.object(reddit_keyless.reddit_arctic, "fetch_listings",
+                               side_effect=out_of_time), \
+             reddit_keyless.lane_paths() as paths:
+            reddit_keyless._scored_listings_with_state(["tea"], depth="quick", query="matcha")
+        assert "arctic" not in paths
+
+    def test_archive_that_served_one_listing_is_not_marked_down(self):
+        def second_refused(subs, **kwargs):
+            if subs == ["tea"]:
+                return [_scored(1, score=10)]
+            reddit_keyless.http._record_failure(
+                reddit_keyless.http.HTTPError("refused", status_code=503))
+            return []
+
+        with mock.patch.object(reddit_keyless.reddit_listing, "fetch_listings",
+                               return_value=[]), \
+             mock.patch.object(reddit_keyless.reddit_arctic, "fetch_listings",
+                               side_effect=second_refused), \
+             reddit_keyless.lane_paths() as paths:
+            for sub in ("tea", "coffee"):
+                reddit_keyless._scored_listings_with_state([sub], depth="quick", query="matcha")
+        assert paths["arctic"] == "ok"
 
     def test_dedicated_sorts_passed_through(self):
         with mock.patch.object(reddit_keyless.reddit_listing, "fetch_listings",
