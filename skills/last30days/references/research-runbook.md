@@ -732,8 +732,8 @@ For ALL query types:
 - INCLUDE: blogs, tutorials, docs, news, GitHub repos
 
 **Options** (passed through from user's command):
-- `--days=N` → Look back N days instead of 30 (e.g., `--days=7` for weekly roundup). `--lookback-days=N` is the same flag under its explicit name
-- `--as-of=YYYY-MM-DD` → End date for the lookback window; `--days` counts back from this date instead of today
+- `--days=N` → Look back N days instead of 30 (alias: `--lookback-days=N`)
+- `--as-of=YYYY-MM-DD` → End date of the window instead of today
 - `--quick` → Faster: 1 subquery, 2 sources (8-12 each)
 - (default) → Balanced (20-30 each)
 - `--deep` → Comprehensive (50-70 Reddit, 40-60 X)

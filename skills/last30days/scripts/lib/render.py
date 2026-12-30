@@ -420,6 +420,9 @@ def _qualifying_representative_ids(
     return representative_ids[:limit] if limit is not None else representative_ids
 
 
+TIMELINE_CLUSTERS_PER_PERIOD = 4
+
+
 def _render_ranked_clusters(
     report: schema.Report,
     clusters: list[schema.Cluster],
@@ -466,6 +469,54 @@ def _render_ranked_clusters(
                     candidate, prefix=f"{rep_index}.", report=report, digest_urls=digest_urls,
                 )
             )
+        lines.append("")
+    return lines
+
+
+def _render_timeline(
+    report: schema.Report, solid_clusters: list[schema.Cluster],
+) -> list[str]:
+    """Per-period coverage for a ``--timeline`` run, oldest period first.
+
+    Items count toward the period their own date falls in, so an undated item
+    is never offered as evidence of when something was said."""
+    periods = (report.artifacts or {}).get("timeline") or []
+    if not periods:
+        return []
+    candidate_by_id = {c.candidate_id: c for c in report.ranked_candidates}
+
+    def inside(published: str | None, period: dict) -> bool:
+        return period["from"] <= (published or "")[:10] <= period["to"]
+
+    lines = ["## Timeline", ""]
+    for period in periods:
+        lines.append(f"### {period['from']} to {period['to']}")
+        if period["failed"]:
+            lines.extend(["- Not researched: this period's run failed (not evidence of silence)", ""])
+            continue
+        counts = {
+            source: sum(inside(item.published_at, period) for item in items)
+            for source, items in sorted(report.items_by_source.items())
+        }
+        found = ", ".join(f"{_source_label(source)} {count}" for source, count in counts.items() if count)
+        lines.append(f"- Dated items: {found or 'none'}")
+        gaps = [
+            f"{_source_label(source)} ({_format_outcome(schema.SourceOutcome(source=source, **gap))})"
+            for source, gap in period["gaps"].items()
+        ]
+        if gaps:
+            lines.append(f"- Gaps: {'; '.join(gaps)}")
+        shown = [
+            f"{index}. {_safe_title(cluster.title)}"
+            for index, cluster in enumerate(solid_clusters, start=1)
+            if any(
+                inside(item.published_at, period)
+                for cid in cluster.representative_ids[:1] if cid in candidate_by_id
+                for item in candidate_by_id[cid].source_items[:1]
+            )
+        ]
+        if shown:
+            lines.append(f"- Clusters: {'; '.join(shown)}")
         lines.append("")
     return lines
 
@@ -995,6 +1046,8 @@ def render_compact(
     # and MCP tool description, outside the returned evidence (#1082).
     lines.append("<!-- EVIDENCE FOR SYNTHESIS: ranked source data. -->")
     lines.append("")
+    timeline_periods = (report.artifacts or {}).get("timeline") or []
+    cluster_limit = max(cluster_limit, TIMELINE_CLUSTERS_PER_PERIOD * len(timeline_periods))
     trend = (report.artifacts or {}).get("threads_trend")
     if isinstance(trend, dict) and trend.get("title"):
         title = " ".join(str(trend["title"]).split())
@@ -1013,6 +1066,7 @@ def render_compact(
     aux_candidates = _auxiliary_candidate_pool(
         evidence_report, visible_clusters, solid_clusters
     )
+    lines.extend(_render_timeline(evidence_report, solid_clusters))
     person_block = _person_profile_block(evidence_report)
     if person_block:
         lines.extend(person_block)
@@ -1995,6 +2049,9 @@ def render_full(report: schema.Report, save_path: str | None = None) -> str:
         lines.extend(patent_block)
         lines.append("")
 
+    lines.extend(_render_timeline(
+        evidence_report, _clusters_clearing_relevance_floor(evidence_report, evidence_report.clusters),
+    ))
     lines.extend(_render_ranked_clusters(
         evidence_report, evidence_report.clusters,
         mark_public_clusters=schema.report_has_corpus(report),
@@ -4886,6 +4943,8 @@ def _render_stats(report: schema.Report) -> list[str]:
 
 
 def _assess_data_freshness(report: schema.Report) -> str | None:
+    if (report.artifacts or {}).get("timeline"):
+        return None  # a timeline spreads its evidence over the window on purpose
     cutoff = dates.parse_date(report.range_to)
     ages = []
     if cutoff is not None:

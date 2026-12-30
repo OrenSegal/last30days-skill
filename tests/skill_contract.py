@@ -15,6 +15,7 @@ ROUTES = {
     "Ordinary topic research or source-health diagnosis": ("research-runbook",),
     "Before synthesizing ordinary or comparison research": ("synthesis",),
     "Explicit comparison intent": ("comparison",),
+    "Change-over-time intent or --timeline": ("timeline",),
     "--competitors mode": ("competitors", "comparison"),
     "Hiring intent or an engine ## Hiring Signals, ## Jobs Digest or ## Patent Digest block": (
         "hiring-signals", "patent-signals",
